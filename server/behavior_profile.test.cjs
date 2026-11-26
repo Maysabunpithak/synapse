@@ -12,6 +12,9 @@ test('new learning excludes old records without changing archived history', () =
     fs.writeFileSync(file, JSON.stringify({learning_started_at:'2026-09-30T04:00:00Z'}));
     assert.deepEqual(profileHistory(history,file),history.slice(1));
     assert.equal(history.length,3);
+    fs.writeFileSync(file, JSON.stringify({learning_started_at:'2026-09-30T04:00:00Z', excluded_dates:['2026-09-30']}));
+    assert.ok(profileHistory(history,file).every(e => e.learning_excluded === true));
+    assert.ok(history.every(e => e.learning_excluded === undefined));
     fs.writeFileSync(file,'broken');
     assert.deepEqual(profileHistory(history,file),[]);
   } finally { fs.unlinkSync(file); fs.rmdirSync(dir); }

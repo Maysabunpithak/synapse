@@ -5,6 +5,7 @@ import AddDevicePicker from "./src/AddDevicePicker";
 import PairingGuide from "./src/PairingGuide";
 import type { DeviceFeedback } from './src/houseInteraction';
 import { setDevicePower } from './src/deviceCommand';
+import { conversationSession } from './src/conversationSession';
 import { palette } from "./src/theme";
 import {
   Alert,
@@ -283,7 +284,7 @@ export default function App() {
       const response = await fetch(`${API_BASE_URL}/ai/command`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: scene.command, source: "scene" }),
+        body: JSON.stringify({ message: scene.command, source: "scene", conversation_id: conversationSession() }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error("เรียกใช้โหมดไม่สำเร็จ");

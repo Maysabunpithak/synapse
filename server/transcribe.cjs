@@ -60,8 +60,12 @@ function createTranscribeRouter({
           new Blob([req.file.buffer], { type: mime }),
           `command.${formats[mime]}`,
         );
-        form.append("model", "whisper-large-v3-turbo");
+        form.append("model", "whisper-large-v3");
         form.append("language", "th");
+        form.append("temperature", "0");
+        // Thai vocabulary context for short home-control utterances, not
+        // replacement text: preserve what the user actually said.
+        form.append("prompt", "คำพูดภาษาไทยในบ้าน Synapse: ไฟห้องนอน ไฟห้องนั่งเล่น พัดลม เปิด ปิด ร้อนจัง อากาศร้อน หนาวแล้ว เย็นไป ลมแรงไป พัดลมมันแรงไป อบอ้าวจัง ง่วงแล้ว จะนอน พักผ่อน งีบ ทำงาน ประชุม ดูหนัง ดูทีวี ดูจอ");
         const response = await fetchImpl(
           "https://api.groq.com/openai/v1/audio/transcriptions",
           {

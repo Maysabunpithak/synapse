@@ -1,5 +1,14 @@
 # Synapse mobile
 
+Wi-Fi presence now sends a random **app installation ID** (`client_device_id`) and
+the Android brand/model (`client_device_name`) to the server. The UUID persists
+in private `installation-id.json`; it is not an IMEI, hardware serial, account ID,
+or proof of authentication. Clearing app storage or reinstalling can change it;
+Expo Go and the installed app have separate identities. Update/reload the app and
+restart the API to enable it. Old history cannot identify the reporting device.
+The server still uses the most recent presence report for its shared-home Auto
+state; this change attributes logs and does not add multi-person presence rules.
+
 The app is an Expo dashboard for the Express API in `../server`.
 
 History's home-status card checks the Android phone's current Wi-Fi SSID.
@@ -95,7 +104,7 @@ hold again. Screen-reader accessibility actions support start/send and cancel.
 Expo Speech reads replies aloud in Thai, including demo and error replies, and
 playback stops when leaving AI. The assistant never records in the background.
 
-Expo Audio records M4A on Android/iOS; the browser's MediaRecorder records WebM or MP4 and explicitly releases microphone tracks on stop/cancel. Audio goes to `/transcribe` (Groq Whisper, Thai) and only a successful, nonempty transcript proceeds to `/ai/command`. No wake word is required. Demo mode does not execute commands. Microphone permission is requested on the first hold. Leaving AI or backgrounding the app cancels the recording. Web recording needs HTTPS or localhost. `GROQ_API_KEY` must be configured on the server; the key never goes in the app.
+Expo Audio records M4A on Android/iOS; Android uses its voice-recognition microphone source. The browser requests echo cancellation, noise suppression, and automatic gain control where supported, and MediaRecorder explicitly releases microphone tracks on stop/cancel. iOS uses Expo Audio's standard recording mode, which does not expose a noise-suppression option. Audio goes to `/transcribe` (Groq Whisper, Thai) and only a successful, nonempty transcript proceeds to `/ai/command`. No wake word is required. Demo mode does not execute commands. Microphone permission is requested on the first hold. Leaving AI or backgrounding the app cancels the recording. Web recording needs HTTPS or localhost. `GROQ_API_KEY` must be configured on the server; the key never goes in the app.
 Settings preferences are previews for the current session.
 
 The UI is in `src/SynapseUI.tsx`; `App.tsx` retains API state and native Tuya

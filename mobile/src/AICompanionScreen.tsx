@@ -37,6 +37,6 @@ export default function AICompanionScreen(p: Props) {
 }
 
 const s = StyleSheet.create({
-  hero: { backgroundColor: C.white, borderRadius: 30, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 19, overflow: "hidden" },
-  heroCopy: { alignItems: "center", gap: 8, marginTop: 5 }, eyebrow: { color: C.brown, fontSize: 11, lineHeight: 19 }, heroTitle: { color: C.brown, fontSize: 26, fontWeight: "600", lineHeight: 37, textAlign: "center" }, status: { color: C.muted, fontSize: 12, lineHeight: 20, textAlign: "center" },
+  hero: { backgroundColor: C.white, borderRadius: 30, paddingBottom: 19, overflow: "hidden" },
+  heroCopy: { alignItems: "center", gap: 8, marginTop: 5, paddingHorizontal: 20 }, eyebrow: { color: C.brown, fontSize: 11, lineHeight: 19 }, heroTitle: { color: C.brown, fontSize: 26, fontWeight: "600", lineHeight: 37, textAlign: "center" }, status: { color: C.muted, fontSize: 12, lineHeight: 20, textAlign: "center" },
 });

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "logs:migrate": "node server/migrate_logs.cjs",
     "dev": "next dev -H 0.0.0.0",
     "serve": "powershell -ExecutionPolicy Bypass -File .\\start-all.ps1",
     "build": "next build",

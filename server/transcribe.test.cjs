@@ -44,6 +44,9 @@ test("native M4A and browser WebM reach transcription with the correct format an
   assert.equal(forwarded[0].get("file").type, "audio/mp4");
   assert.equal(forwarded[1].get("file").name, "command.webm");
   assert.equal(forwarded[0].get("language"), "th");
+  assert.equal(forwarded[0].get("model"), "whisper-large-v3");
+  assert.equal(forwarded[0].get("temperature"), "0");
+  assert.match(forwarded[0].get("prompt"), /ร้อนจัง.*หนาวแล้ว.*พักผ่อน.*ดูจอ/);
 });
 test("missing, empty, unsupported and oversized recordings are rejected before calling the provider", async (t) => {
   const post = await fixture(t, {

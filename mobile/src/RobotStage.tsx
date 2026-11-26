@@ -21,5 +21,5 @@ export default function RobotStage({ mood, active, disabled, onTap, audioLevel }
 }
 const s = StyleSheet.create({
   touchSurface: { width: 268, height: 268, alignItems: "center", justifyContent: "center" },
-  stage: { height: 324, marginHorizontal: -20, marginTop: 12, alignItems: "center", justifyContent: "center" },
+  stage: { height: 356, alignItems: "center", justifyContent: "center" },
 });

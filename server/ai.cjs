@@ -1,8 +1,10 @@
 require("dotenv").config();
 const express = require("express");
 const { getAIConfig, generateText } = require("./ai_provider.cjs");
+const { exchangeRate, costInBaht, deviceContext } = require('./ai_cost.cjs');
 const fs = require("fs");
 const path = require("path");
+const costSync = require('./supabase_logs.cjs').createLogSync({ kind: 'ai_cost' });
 const { handleRules, sendToHA, resolveDevice, normalize, luxToBrightness, LIGHT_MODES, MODE_TH } = require("./ai_fallback.cjs");
 
 const app = express();
@@ -18,13 +20,14 @@ if (!HA_TOKEN) { console.error("❌ HA_TOKEN not found"); process.exit(1); }
 // ราคา Gemini 2.5 Flash ($ ต่อ 1 ล้าน tokens)
 const PRICE_INPUT_PER_M  = aiConfig.priceInput;
 const PRICE_OUTPUT_PER_M = aiConfig.priceOutput;
-const THB_PER_USD = 35;
+const THB_PER_USD = exchangeRate();
 
 const COST_LOG_FILE = path.join(__dirname, "ai_cost_log.json");
 const COST_CSV_FILE = path.join(__dirname, "ai_cost_log.csv");
 const COST_CSV_COLUMNS = [
   "timestamp",
   "model",
+  "devices",
   "input_tokens",
   "output_tokens",
   "total_tokens",
@@ -32,6 +35,7 @@ const COST_CSV_COLUMNS = [
   "price_output_usd_per_million",
   "cost_usd",
   "estimated_cost_thb",
+  "thb_per_usd",
   "latency_sec",
 ];
 
@@ -51,13 +55,15 @@ function getCostCsv(log = loadCostLog()) {
     const row = {
       timestamp: entry.timestamp,
       model: entry.model,
+      devices: entry.device_names?.join(' / ') ?? '',
       input_tokens: entry.input_tokens,
       output_tokens: entry.output_tokens,
       total_tokens: entry.total_tokens,
       price_input_usd_per_million: entry.price_input,
       price_output_usd_per_million: entry.price_output,
       cost_usd: entry.cost_usd,
-      estimated_cost_thb: entry.cost_usd == null ? null : Number((entry.cost_usd * THB_PER_USD).toFixed(6)),
+      estimated_cost_thb: costInBaht(entry),
+      thb_per_usd: entry.thb_per_usd ?? 35,
       latency_sec: entry.latency_sec,
     };
     return COST_CSV_COLUMNS.map((column) => escapeCsvValue(row[column])).join(",");
@@ -75,6 +81,7 @@ function saveCostEntry(entry) {
   log.push(entry);
   fs.writeFileSync(COST_LOG_FILE, JSON.stringify(log, null, 2));
   writeCostCsv(log);
+  costSync.schedule();
 }
 
 writeCostCsv();
@@ -106,7 +113,7 @@ async function tryFastDeviceCommand(t, devices, context) {
   };
 }
 
-async function callAI(prompt, retry = 3) {
+async function callAI(prompt, onUsage, retry = 3) {
   const startTime = Date.now();
   try {
     const result = await generateText(prompt);
@@ -116,7 +123,7 @@ async function callAI(prompt, retry = 3) {
     const totalCost = result.priceInput == null || result.priceOutput == null ? null
       : (inputTokens * result.priceInput + outputTokens * result.priceOutput) / 1_000_000;
 
-    saveCostEntry({
+    onUsage({
       timestamp:     new Date().toISOString(),
       model:         result.model,
       provider:      result.provider,
@@ -126,7 +133,8 @@ async function callAI(prompt, retry = 3) {
       total_tokens:  totalTokens,
       price_input:   result.priceInput,
       price_output:  result.priceOutput,
-      cost_usd:      totalCost === null ? null : parseFloat(totalCost.toFixed(6)),
+      cost_usd:      totalCost === null ? null : parseFloat(totalCost.toFixed(10)),
+      thb_per_usd:   THB_PER_USD,
       latency_sec:   parseFloat(latency),
     });
 
@@ -136,7 +144,7 @@ async function callAI(prompt, retry = 3) {
   } catch (err) {
     if ((err.response?.status === 429 || err.response?.status === 503) && retry > 0) {
       await new Promise(r => setTimeout(r, 2000));
-      return callAI(prompt, retry - 1);
+      return callAI(prompt, onUsage, retry - 1);
     }
     console.log("❌ AI CALL FAIL:", err.message);
     return null;
@@ -159,7 +167,7 @@ app.get("/ai-cost", (req, res) => {
     summary: {
       total_calls,
       total_cost_usd:   parseFloat(total_cost_usd.toFixed(6)),
-      total_cost_thb:   parseFloat((total_cost_usd * THB_PER_USD).toFixed(4)),
+      total_cost_thb:   parseFloat(log.reduce((sum, entry) => sum + (costInBaht(entry) ?? 0), 0).toFixed(8)),
       total_input_tokens:  total_input,
       total_output_tokens: total_output,
       avg_latency_sec:  parseFloat(avg_latency.toFixed(4)),
@@ -180,9 +188,17 @@ app.get("/ai-cost.csv", (_req, res) => {
   res.send(getCostCsv());
 });
 
-app.post("/parse", async (req, res) => {
+app.post("/parse", async (req, response) => {
   const { message, devices } = req.body;
   const context = { currentRoom, lastLightEntity };
+  // Request-local usage and targets avoid mixing devices from concurrent calls.
+  // Capture the final command list, including rule fallbacks, not raw AI guesses.
+  let usage = null;
+  let commands = [];
+  const res = { json(body) {
+    commands = body?.commands || [];
+    return response.json(body);
+  } };
 
   const t = normalize(message)
     .replace("ไฟล์", "ไฟ").replace("ไฝ", "ไฟ").replace("lamp", "ไฟ")
@@ -232,15 +248,15 @@ Rules:
 - unrelated to smart home → unknown`;
 
   try {
-    const aiRes = await callAI(prompt);
-    if (!aiRes) return handleRules(t, message, devices, res, context);
+    const aiRes = await callAI(prompt, entry => { usage = entry; });
+    if (!aiRes) return await handleRules(t, message, devices, res, context);
 
     let text = aiRes.text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     console.log("🤖 AI RAW:", text);
 
     let nlu;
     try { nlu = JSON.parse(text); }
-    catch { return handleRules(t, message, devices, res, context); }
+    catch { return await handleRules(t, message, devices, res, context); }
 
     console.log("🧠 NLU:", nlu);
     if (nlu.intent === "query_location") {
@@ -248,7 +264,7 @@ Rules:
       const speech = nlu.speech || (room ? `คุณอยู่ใน${room}` : "ขออภัย ผมยังไม่ทราบว่าคุณอยู่ที่ไหน");
       return res.json({ commands: [], speech });
     }
-    if (!nlu.intent || nlu.intent === "unknown") return handleRules(t, message, devices, res, context);
+    if (!nlu.intent || nlu.intent === "unknown") return await handleRules(t, message, devices, res, context);
 
     if (nlu.intent === "activate_scene") {
       const scene = nlu.scene;
@@ -282,7 +298,7 @@ Rules:
         context.currentRoom = null;
         return res.json({ commands: cmds, speech: "ปิดทุกอุปกรณ์เรียบร้อยแล้วครับ เดินทางปลอดภัยนะครับ" });
       }
-      return handleRules(t, message, devices, res, context);
+      return await handleRules(t, message, devices, res, context);
     }
 
     if (nlu.intent === "adjust_brightness") {
@@ -294,7 +310,7 @@ Rules:
         await sendToHA({ action: "adjust_brightness", entity_id, delta });
         return res.json({ commands: [{ action: "adjust_brightness", entity_id, delta, delay: 0 }], speech: nlu.speech || (delta > 0 ? "เพิ่มความสว่างให้แล้วครับ" : "ลดความสว่างให้แล้วครับ") });
       }
-      return handleRules(t, message, devices, res, context);
+      return await handleRules(t, message, devices, res, context);
     }
 
     if (nlu.intent === "set_mode" && LIGHT_MODES[nlu.mode]) {
@@ -306,7 +322,7 @@ Rules:
         await sendToHA(cmd);
         return res.json({ commands: [cmd], speech: nlu.speech || `ตั้งโหมด${MODE_TH[nlu.mode]}เรียบร้อยแล้วครับ` });
       }
-      return handleRules(t, message, devices, res, context);
+      return await handleRules(t, message, devices, res, context);
     }
 
     if (nlu.intent === "turn_on" || nlu.intent === "turn_off") {
@@ -326,13 +342,20 @@ Rules:
         const name = devices.find(d => d.id === rawIds[0])?.name || rawIds[0];
         return res.json({ commands: cmds, speech: nlu.speech || (action === "on" ? `เปิด${cmds.length > 1 ? "อุปกรณ์ที่เลือก" : name}เรียบร้อยแล้วครับ` : `ปิด${cmds.length > 1 ? "อุปกรณ์ที่เลือก" : name}เรียบร้อยแล้วครับ`) });
       }
-      return handleRules(t, message, devices, res, context);
+      return await handleRules(t, message, devices, res, context);
     }
 
-    return handleRules(t, message, devices, res, context);
+    return await handleRules(t, message, devices, res, context);
   } catch (err) {
     console.error("❌ SERVER ERROR:", err.message);
-    return handleRules(t, message, devices, res, context);
+    return await handleRules(t, message, devices, res, context);
+  } finally {
+    if (usage) {
+      // Write exactly once after targets are known. A log-write error must never
+      // retry an AI request or execute a device command for a second time.
+      try { saveCostEntry({ ...usage, ...deviceContext(commands, devices), cost_thb: costInBaht(usage) }); }
+      catch { console.error('Unable to save AI cost log'); }
+    }
   }
 });
 

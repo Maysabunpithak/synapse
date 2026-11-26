@@ -8,11 +8,33 @@ const row = (timestamp, extra = {}) => ({ timestamp, entity_id: id, ai_action: '
 const history = [28, 29, 30].map(day => row(`2026-09-${day}T18:00:00+07:00`));
 const decide = entries => getDecisions(entries, [id], { [id]: 'Test light' }, now)[0];
 
-test('reuses legacy three-open threshold including repeated use on one day', () => {
+test('requires three separate days, not repeated demo clicks on one day', () => {
   assert.equal(decide(history).status, 'ready');
-  assert.equal(decide(Array(3).fill(history[0])).status, 'ready');
+  assert.equal(decide(Array(100).fill(history[0])).status, 'insufficient');
   assert.equal(decide(history.slice(0, 2)).status, 'insufficient');
   assert.equal(decide([]).status, 'insufficient');
+});
+
+test('repeated demo clicks cannot outweigh a three-day routine; excluded off still pauses', () => {
+  const demo = row('2026-09-30T01:00:00+07:00');
+  const result = decide([...history, ...Array(100).fill(demo)]);
+  assert.equal(result.peak_hour, 18);
+  assert.equal(result.evidence_days, 3);
+  assert.equal(decide(history.map(e => ({ ...e, learning_excluded: true }))).status, 'insufficient');
+  assert.equal(decide([...history, row('2026-09-30T18:20:00+07:00', { ai_action: 'off', learning_excluded: true })]).status, 'paused');
+});
+
+test('history regularity uses the same unique days and peak as Auto, including off-only days', () => {
+  const offDay = row('2026-09-27T18:00:00+07:00', { ai_action: 'off' });
+  const d = decide([...history, ...Array(30).fill(history[0]), offDay]);
+  assert.equal(d.observed_days, 4);
+  assert.equal(d.evidence_days, 3);
+  assert.equal(d.hourly_days[d.peak_hour], d.evidence_days);
+  assert.equal(d.regularity_percent, 75);
+  const excluded = decide([...history, { ...offDay, learning_excluded: true }]);
+  assert.equal(excluded.observed_days, 3);
+  assert.equal(excluded.regularity_percent, 100);
+  assert.equal(decide([]).regularity_percent, null);
 });
 test('old manual logs qualify but automatic, failed and future commands do not', () => {
   for (const extra of [{ voice_input: 'auto-schedule' }, { voice_input: 'phone-home-trigger' }, { source: 'automatic' }, { success: false }, { voice_input: 'feedback-negative' }]) {

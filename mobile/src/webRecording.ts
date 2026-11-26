@@ -1,9 +1,11 @@
+import { WEB_VOICE_AUDIO_CONSTRAINTS } from "./voiceAudioOptions";
+
 export type WebRecording = { stop: () => Promise<Blob>; discard: () => void; getMetering: () => number | undefined };
 
 export async function startWebRecording(
   isActive: () => boolean,
 ): Promise<WebRecording> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: WEB_VOICE_AUDIO_CONSTRAINTS });
   let context: AudioContext | undefined;
   let input: MediaStreamAudioSourceNode | undefined;
   let analyser: AnalyserNode | undefined;

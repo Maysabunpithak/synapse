@@ -2,6 +2,15 @@
 const assert = require('node:assert/strict');
 const { upcoming } = require('./upcoming_automation.cjs');
 const base = {entity_id:'light.a',evidence_count:24,peak_hour:20,status:'waiting'};
+test('Wi-Fi arrival preview comes first and preserves the learned time window', () => {
+  const now = Date.parse('2026-11-23T17:10:00+07:00');
+  const result = upcoming([base, { ...base, entity_id: 'light.living', status: 'paused', paused_until: '2026-11-23T19:06:00+07:00' }], now, { 'light.living': now }, 7200000, 'light.living');
+  assert.equal(result[0].entity_id, 'light.living');
+  assert.equal(result[0].trigger, 'wifi-arrival');
+  assert.equal(result[0].next_window_at, null);
+  assert.equal(result[0].peak_hour, 20);
+  assert.equal(result[1].entity_id, 'light.a');
+});
 test('preview starts at the original peak minus one hour window', () => {
   const now=Date.parse('2026-09-30T17:00:00+07:00');
   assert.equal(upcoming([base],now)[0].next_window_at,new Date('2026-09-30T19:00:00+07:00').toISOString());

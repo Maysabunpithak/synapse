@@ -11,6 +11,11 @@ function profileHistory(history, file = profileFile) {
       if (typeof entry.timestamp !== 'string') return false;
       const time = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(entry.timestamp) ? entry.timestamp : entry.timestamp + '+07:00');
       return Number.isFinite(time) && time >= since;
+    }).map(entry => {
+      const time = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(entry.timestamp) ? entry.timestamp : entry.timestamp + '+07:00');
+      const day = new Date(time + 7 * 3600000).toISOString().slice(0, 10);
+      return (profile.excluded_dates || []).includes(day)
+        ? { ...entry, learning_excluded: true } : entry;
     });
   } catch { return []; }
 }
@@ -18,4 +23,8 @@ function seedEnabled() {
   try { return JSON.parse(fs.readFileSync(profileFile, 'utf8')).use_sample_as_initial_profile === true; }
   catch { return false; }
 }
-module.exports = { profileHistory, seedEnabled };
+function demoEnabled() {
+  try { return JSON.parse(fs.readFileSync(profileFile, 'utf8')).demo_mode === true; }
+  catch { return false; }
+}
+module.exports = { profileHistory, seedEnabled, demoEnabled };

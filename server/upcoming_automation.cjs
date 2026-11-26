@@ -1,6 +1,14 @@
 ﻿// Preview the same peak-hour window as behavior_policy, not a separate schedule.
-function upcoming(decisions, now, lastAutoOn = {}, cooldown = 7200000) {
-  return decisions.filter(d => d.evidence_count >= 3 && Number.isInteger(d.peak_hour)).map(d => {
+function upcoming(decisions, now, lastAutoOn = {}, cooldown = 7200000, wifiArrivalEntity) {
+  if (wifiArrivalEntity) {
+    const arrival = decisions.find(d => d.entity_id === wifiArrivalEntity);
+    const scheduled = upcoming(decisions.filter(d => d.entity_id !== wifiArrivalEntity), now, lastAutoOn, cooldown);
+    if (!arrival) return scheduled;
+    return [{ ...arrival, paused_until: null, status: 'waiting',
+      trigger: 'wifi-arrival', reason: 'รอเชื่อมต่อ Wi-Fi บ้านรอบใหม่',
+      next_window_at: null }, ...scheduled];
+  }
+  return decisions.filter(d => (!d.day_context || (d.day_context.calendarStatus === 'ready' && d.day_context.dayType === 'weekday')) && d.evidence_count >= 3 && Number.isInteger(d.peak_hour)).map(d => {
     const eligible = Math.max(now, Date.parse(d.paused_until || '') || 0, (lastAutoOn[d.entity_id] || 0) + cooldown);
     let next = eligible;
     for (let i = 0; i < 49; i++) {

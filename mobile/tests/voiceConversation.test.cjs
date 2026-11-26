@@ -21,6 +21,7 @@ function setup(silenceAction = 'empty') {
     './spokenReply': { createSpokenReply: () => ({ stop: async () => { releaseReply?.(); }, reply: () => new Promise(resolve => { releaseReply = resolve; }) }) },
     './voiceLifecycle': require('../src/voiceLifecycle.ts'),
     './voiceSilence': { createSilenceDetector: () => () => silenceAction },
+    './voiceAudioOptions': require('../src/voiceAudioOptions.ts'),
   };
   const context = {
     exports: {}, require: name => modules[name], Blob, FormData, AbortController,

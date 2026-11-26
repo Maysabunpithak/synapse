@@ -1,4 +1,5 @@
 import { thaiError } from "./thai";
+import { conversationSession } from './conversationSession';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
@@ -8,6 +9,7 @@ import { startWebRecording, type WebRecording } from "./webRecording";
 import { createSpokenReply } from "./spokenReply";
 import { shouldCancelVoiceOnAppState } from "./voiceLifecycle";
 import { createSilenceDetector } from "./voiceSilence";
+import { ANDROID_VOICE_AUDIO_SOURCE } from "./voiceAudioOptions";
 
 type Stage = "idle" | "permission" | "recording" | "transcribing" | "command";
 
@@ -15,6 +17,10 @@ const VOICE_RECORDING_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
   numberOfChannels: 1,
   isMeteringEnabled: true,
+  android: {
+    ...RecordingPresets.HIGH_QUALITY.android,
+    audioSource: ANDROID_VOICE_AUDIO_SOURCE,
+  },
 };
 const COMMAND_CAPTURE_TIMEOUT_MS = 30_000;
 
@@ -266,7 +272,7 @@ export function useVoiceCommand(options: Options) {
       const command = await fetch(latest.current.api + "/ai/command", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, source: "voice" }),
+        body: JSON.stringify({ message: text, source: "voice", conversation_id: conversationSession() }),
         signal: abort.signal,
       });
       const result = await command.json().catch(() => null);

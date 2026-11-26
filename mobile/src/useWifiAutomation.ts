@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
+import { presenceClient } from './presenceClient';
 
 /** Sync confirmed home Wi-Fi only; unknown SSIDs never count as arrival. */
 export function useWifiAutomation(api: string, enabled: boolean, atHome: boolean | null, reload: () => Promise<void>) {
@@ -20,7 +21,7 @@ export function useWifiAutomation(api: string, enabled: boolean, atHome: boolean
       controller = new AbortController();
       const timeout = setTimeout(() => controller?.abort(), 20000);
       try {
-        const response = await fetch(`${api}/trigger/phone-${home === null ? 'unknown' : home ? 'home' : 'left'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: controller.signal });
+        const response = await fetch(`${api}/trigger/phone-${home === null ? 'unknown' : home ? 'home' : 'left'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(presenceClient()), signal: controller.signal });
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error('Presence sync failed');
         if (!disposed) {

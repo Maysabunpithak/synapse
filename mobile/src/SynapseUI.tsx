@@ -50,7 +50,7 @@ import NavAutomation from "lucide-react-native/icons/git-branch";
 import NavHistory from "lucide-react-native/icons/rotate-ccw-clock";
 import RoomVisual from "./RoomVisual";
 import RoomEditor from "./RoomEditor";
-import HistoryScreen from "./HistoryScreen";
+import HistoryScreen, { type HistoryAutomation } from "./HistoryScreen";
 import { historySummary } from "./historySummary";
 import { mergeHistory } from "./mergeHistory";
 import AICompanionScreen from "./AICompanionScreen";
@@ -239,11 +239,11 @@ function SynapseContent(p: Props) {
   const [activityFilter, setActivityFilter] = useState<ActivitySource | "all">("all");
   const [seededAuto, setSeededAuto] = useState(false);
   const [dayContext, setDayContext] = useState<{ dayType: string | null; holidays: { name: string }[] } | null>(null);
-  const [automation, setAutomation] = useState<{ entity_id: string; label: string; status: string; reason: string }[]>([]);
+  const [automation, setAutomation] = useState<HistoryAutomation[]>([]);
   const [history, setHistory] = useState<History[]>([]);
   const [logError, setLogError] = useState(false);
   const [logLoading, setLogLoading] = useState(false);
-  const [upcoming, setUpcoming] = useState<{ entity_id: string; label: string; next_window_at: string; peak_hour?: number; status: string }[]>([]);
+  const [upcoming, setUpcoming] = useState<{ entity_id: string; label: string; next_window_at: string | null; peak_hour?: number | null; status: string; trigger?: string }[]>([]);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [roomFilter, setRoomFilter] = useState("All");
   const [setting, setSetting] = useState<string | null>(null);
@@ -908,7 +908,7 @@ function SynapseContent(p: Props) {
   function renderHistory(): React.ReactNode {
     return <>
       {miniTitle("History")}
-      <HistoryScreen seeded={seededAuto} sample={sampleHistory && !p.demo} demo={p.demo} devices={p.devices} stats={stats} history={history}
+      <HistoryScreen seeded={seededAuto} sample={sampleHistory && !p.demo} demo={p.demo} devices={p.devices} stats={stats} history={history} automation={automation}
         loading={logLoading}
         error={logError} retry={() => void loadLogs()} />
     </>;

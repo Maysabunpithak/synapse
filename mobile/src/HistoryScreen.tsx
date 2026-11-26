@@ -7,9 +7,10 @@ import type { Device } from "./SynapseUI";
 
 type Summary = { entity_id: string; label: string; on_count: number; off_count: number; peak_hour: number; hourly: number[]; total: number };
 type History = { timestamp: string; entity_id: string; ai_action: string };
+export type HistoryAutomation = { entity_id: string; label: string; status: string; reason: string; peak_hour?: number | null; evidence_days?: number; observed_days?: number; hourly_days?: number[]; regularity_percent?: number | null; seeded?: boolean };
 type Props = {
   seeded?: boolean; sample?: boolean; demo: boolean; devices: Device[]; stats: Summary[]; history: History[];
-  loading: boolean; error: boolean; retry: () => void;
+  automation: HistoryAutomation[]; loading: boolean; error: boolean; retry: () => void;
 };
 function eventTime(timestamp: string) {
   const time = new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(timestamp) ? timestamp : timestamp + '+07:00');
@@ -31,10 +32,14 @@ export default function HistoryScreen(p: Props) {
     </View>}
     <View style={s.sectionHeading}><Text style={s.sectionTitle}>สถิติการใช้งาน</Text><Text style={s.caption}>{p.stats.length} อุปกรณ์</Text></View>
     {p.stats.map(device => {
-      const peak = device.hourly[device.peak_hour] ?? 0;
-      const percent = device.on_count ? Math.round(peak / device.on_count * 100) : 0;
-      const maximum = Math.max(...device.hourly, 1);
-      const hour = String(device.peak_hour).padStart(2, '0');
+      const learned = p.automation.find(row => row.entity_id === device.entity_id);
+      const hourly = learned?.hourly_days ?? Array(24).fill(0);
+      const peakHour = learned?.peak_hour;
+      const percent = learned?.regularity_percent;
+      const maximum = Math.max(...hourly, 1);
+      const hour = peakHour == null ? null : String(peakHour).padStart(2, '0');
+      const start = peakHour == null ? '' : String((peakHour + 23) % 24).padStart(2, '0');
+      const end = peakHour == null ? '' : String((peakHour + 1) % 24).padStart(2, '0');
       const name = p.devices.find(d => d.entity_id === device.entity_id)?.name || device.label;
       return <View key={device.entity_id} style={s.card}>
         <View style={s.row}>
@@ -42,22 +47,26 @@ export default function HistoryScreen(p: Props) {
           <Text style={[s.name, s.flex]}>{name}</Text>
         </View>
         <View style={s.shareRow}>
-          <Text accessibilityLabel={`เปิดในชั่วโมงที่ใช้บ่อยที่สุด ${percent} เปอร์เซ็นต์`} style={s.percent}>{percent}<Text style={s.percentSign}>%</Text></Text>
+          <Text accessibilityLabel={percent == null ? 'ยังไม่มีข้อมูลการเรียนรู้' : `ความสม่ำเสมอในชั่วโมงหลัก ${percent} เปอร์เซ็นต์`} style={s.percent}>{percent ?? '—'}{percent != null && <Text style={s.percentSign}>%</Text>}</Text>
           <View style={s.flex}>
-            <Text style={s.small}>เปิดในชั่วโมงที่ใช้บ่อยที่สุด</Text>
-            <Text style={s.peakTime}>{hour}:00–{hour}:59 น.</Text>
-            <Text style={s.caption}>{peak} จาก {device.on_count} ครั้ง</Text>
+            <Text style={s.small}>ความสม่ำเสมอที่ Auto ใช้เรียนรู้</Text>
+            <Text style={s.peakTime}>{hour ? `ชั่วโมงหลัก ${hour}:00–${hour}:59 น.` : 'ยังไม่มีชั่วโมงหลัก'}</Text>
+            <Text style={s.caption}>{learned?.evidence_days ?? 0} จาก {learned?.observed_days ?? 0} วันที่มีบันทึกเปิด–ปิด</Text>
           </View>
         </View>
+        <Text style={s.small}>{hour ? `ช่วง Auto ${start}:00–${end}:59 น.` : 'รอข้อมูล Auto'}</Text>
+        <Text style={s.caption}>{learned?.reason}</Text>
+        {learned?.seeded && <Text style={s.caption}>รวมโปรไฟล์ตั้งต้นที่ Auto ใช้อยู่</Text>}
+        <Text style={s.caption}>สัดส่วนในวันที่มีบันทึก ไม่ใช่โอกาสเปิดหรือความแม่นยำ</Text>
         <View style={s.metrics}>
           <View style={s.metric}><Text style={s.caption}>เปิด</Text><Text style={s.metricValue}>{device.on_count}<Text style={s.caption}> ครั้ง</Text></Text></View>
           <View style={s.metricDivider}/>
           <View style={s.metric}><Text style={s.caption}>ปิด</Text><Text style={s.metricValue}>{device.off_count}<Text style={s.caption}> ครั้ง</Text></Text></View>
         </View>
-        <View style={s.chartHeading}><Text style={s.small}>การเปิดรายชั่วโมง</Text><Text style={s.caption}>สูงสุด {maximum} ครั้ง</Text></View>
-        <View style={s.chart} accessible accessibilityLabel={`${name} การเปิดรายชั่วโมง ${device.hourly.map((count, index) => count ? `${index} นาฬิกา ${count} ครั้ง` : '').filter(Boolean).join(', ')}`}>
+        <View style={s.chartHeading}><Text style={s.small}>จำนวนวันที่เปิดในแต่ละชั่วโมง</Text><Text style={s.caption}>สูงสุด {Math.max(...hourly)} วัน</Text></View>
+        <View style={s.chart} accessible accessibilityLabel={`${name} จำนวนวันที่เปิดรายชั่วโมง ${hourly.map((count, index) => count ? `${index} นาฬิกา ${count} วัน` : '').filter(Boolean).join(', ')}`}>
           <View pointerEvents="none" style={s.gridline}/>
-          {device.hourly.map((count, index) => <View key={index} style={s.column}><View style={[s.bar, { height: count / maximum * 68, backgroundColor: index === device.peak_hour ? C.primary : C.sand }]}/></View>)}
+          {hourly.map((count, index) => <View key={index} style={s.column}><View style={[s.bar, { height: count / maximum * 68, backgroundColor: index === peakHour ? C.primary : C.sand }]}/></View>)}
         </View>
         <View style={s.chartLabels}>{['00:00', '06:00', '12:00', '18:00', '23:00'].map(label => <Text key={label} style={s.axisLabel}>{label}</Text>)}</View>
       </View>;

@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
-const { profileHistory, seedEnabled } = require('./behavior_profile.cjs');
+const { profileHistory, seedEnabled, demoEnabled } = require('./behavior_profile.cjs');
+const historySync = require('./supabase_logs.cjs').createLogSync({ kind: 'behavior' });
 
 const HISTORY_FILE = path.join(__dirname, "behavior_history.json");
 const HISTORY_CSV_FILE = path.join(__dirname, "behavior_history.csv");
@@ -56,29 +57,35 @@ try {
 // Keep a spreadsheet-ready copy available as soon as the API starts.
 writeHistoryCsv();
 
-function record({ voice_input, ai_action, entity_id, actual_result, success, mode, brightness, source }) {
-  if (!KNOWN_ENTITIES.includes(entity_id)) return;
+function record({ voice_input, ai_action, entity_id, device_name, actual_result, success, mode, brightness, source }) {
+  // The learning profile still uses KNOWN_ENTITIES, but command history must
+  // retain every supported device, including newly added Home Assistant devices.
+  if (typeof entity_id !== 'string' || !/^(switch|light|fan|cover|climate)\.[a-zA-Z0-9_]+$/.test(entity_id)) return;
 
   const entry = {
     timestamp: new Date().toLocaleString("sv-SE", { timeZone: "Asia/Bangkok" }).replace(" ", "T"),
     voice_input,
     ai_action,
     entity_id,
+    device_name: typeof device_name === 'string' && device_name.trim()
+      ? device_name.trim() : ENTITY_LABELS[entity_id] || entity_id,
     actual_result,
     success: success === true || success === "true",
   };
 
   if (mode) entry.mode = mode;
+  if (demoEnabled()) entry.learning_excluded = true;
   if (["voice", "scene", "automatic"].includes(source)) entry.source = source;
   if (brightness !== undefined) entry.brightness = brightness;
 
   history.push(entry);
   fs.writeFileSync(HISTORY_FILE, JSON.stringify(history, null, 2));
   writeHistoryCsv();
+  historySync.schedule();
 }
 
 function analyzeByEntity(entity_id) {
-  const entries = profileHistory(history).filter((h) => h.entity_id === entity_id);
+  const entries = profileHistory(history).filter((h) => h.entity_id === entity_id && !h.learning_excluded);
   if (entries.length === 0) return null;
 
   const onCount = entries.filter((e) => e.ai_action === "on" && e.voice_input !== "feedback-negative").length;
@@ -87,11 +94,14 @@ function analyzeByEntity(entity_id) {
   const successRate = entries.filter((e) => e.success).length / entries.length;
 
   const hourCounts = Array(24).fill(0);
+  // History charts display command counts; only the Auto policy deduplicates days.
   for (const e of entries.filter(e => e.ai_action === "on" && e.voice_input !== "feedback-negative")) {
-    const h = new Date(e.timestamp).getHours();
-    hourCounts[h]++;
+    const time = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/.test(e.timestamp) ? e.timestamp : e.timestamp + '+07:00');
+    if (!Number.isFinite(time)) continue;
+    const local = new Date(time + 7 * 3600000).toISOString();
+    hourCounts[Number(local.slice(11, 13))]++;
   }
-  const peakHour = hourCounts.indexOf(Math.max(...hourCounts));
+  const peakHour = hourCounts.some(Boolean) ? hourCounts.indexOf(Math.max(...hourCounts)) : null;
 
   return {
     entity_id,

@@ -81,7 +81,7 @@ export default function CompanionGarden({ sleeping, mood, level }: { sleeping: b
 }
 
 const s = StyleSheet.create({
-  garden: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden", borderTopLeftRadius: 26, borderTopRightRadius: 26 },
+  garden: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, overflow: "hidden" },
   firefly: { position: "absolute", width: 24, height: 24 },
   lightHalo: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: "#F6D78335", boxShadow: "0px 0px 10px #EDC16655" },
   lightCore: { position: "absolute", backgroundColor: "#FFE6A0", borderWidth: 0.6, borderColor: "#FFFBE5", boxShadow: "0px 0px 5px #E8BD59" },

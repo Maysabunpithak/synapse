@@ -191,6 +191,7 @@ app.post("/light", async (req, res) => {
   }
 });
 
+const roomConversation = require('./room_conversation.cjs').createRoomConversation();
 app.post("/ai/command", async (req, res) => {
   const { message } = req.body;
   const commandSource = ["voice", "scene"].includes(req.body.source) ? req.body.source : undefined;
@@ -213,7 +214,11 @@ app.post("/ai/command", async (req, res) => {
     let commands = [];
     let speech = ""; 
     try {
-      const aiRes = await axios.post("http://localhost:5000/parse", {
+      const fanResult = roomConversation(message, req.body.conversation_id, devices)
+        || require('./activity_intent.cjs').activityIntent(message, devices)
+        || require('./fan_intent.cjs').fanIntent(message, devices);
+      if (fanResult?.no_action) return res.json({ ok: true, ...fanResult });
+      const aiRes = fanResult ? { data: fanResult } : await axios.post("http://localhost:5000/parse", {
         message,
         devices,
       });
@@ -507,7 +512,7 @@ app.get("/logs/analyze", (req, res) => {
     day_context: holidayCalendar.context(),
     suggestions: automation.filter(d => d.status === "ready"),
     automation,
-    upcoming: require('./upcoming_automation.cjs').upcoming(automation, Date.now(), lastAutoOn, AUTO_COOLDOWN_MS),
+    upcoming: require('./upcoming_automation.cjs').upcoming(automation, Date.now(), lastAutoOn, AUTO_COOLDOWN_MS, 'light.a60_rgb_w_wifi'),
   });
 });
 
@@ -533,14 +538,22 @@ app.get("/logs/history.csv", (_req, res) => {
 
 // ================= PHONE HOME TRIGGER =================
 
-app.post('/trigger/phone-unknown', (_req, res) => {
- presenceHistory.record(null);
+function recordPhonePresence(req, res, atHome) {
+ let identity;
+ try { identity = require('./presence_history.cjs').parsePresenceClient(req.body); }
+ catch { res.status(400).json({ ok: false, error: 'Invalid client device identity' }); return false; }
+ presenceHistory.record(atHome, 'phone-wifi', Date.now(), identity);
+ return true;
+}
+
+app.post('/trigger/phone-unknown', (req, res) => {
+ if (!recordPhonePresence(req, res, null)) return;
  isAtHome = false; homeExpireAt = 0;
  res.json({ ok: true });
 });
 
 app.post("/trigger/phone-left", (req, res) => {
-  presenceHistory.record(false);
+  if (!recordPhonePresence(req, res, false)) return;
   isAtHome = false;
   presenceUpdatedAt = Date.now();
   console.log("🚪 PHONE LEFT HOME");
@@ -548,13 +561,14 @@ app.post("/trigger/phone-left", (req, res) => {
 });
 
 app.post("/trigger/phone-home", async (req, res) => {
-  presenceHistory.record(true);
+  const wasHome = presenceHistory.snapshot().atHome === true;
+  if (!recordPhonePresence(req, res, true)) return;
   isAtHome = true;
   presenceUpdatedAt = Date.now();
   homeExpireAt = presenceHistory.snapshot().expiresAt;
   console.log("\n📱 PHONE ARRIVED HOME");
 
-  const executed = await runAutoTrigger("phone-home-trigger");
+  const executed = await runAutoTrigger("phone-home-trigger", !wasHome);
   return res.json({ ok: true, executed, automation: automationPlan() });
 });
 
@@ -623,12 +637,22 @@ function automationPlan() {
 }
 
 let autoRunning = false;
-async function runAutoTrigger(source = "auto-schedule") {
+async function runAutoTrigger(source = "auto-schedule", wifiArrival = false) {
   if (autoRunning) return [];
   autoRunning = true;
   const executed = [];
   try {
-    for (const prediction of automationPlan().filter(d => d.status === "ready")) {
+    // A fresh Wi-Fi arrival is an explicit living-room rule, independent of
+    // learned hours and the two-hour pause. Home heartbeats keep normal policy.
+    const initialPlan = automationPlan();
+    const livingRoom = "light.a60_rgb_w_wifi";
+    const initialPause = initialPlan.find(d => d.entity_id === livingRoom)?.paused_until;
+    function triggerPlan() {
+      return automationPlan().map(d => wifiArrival && d.entity_id === livingRoom &&
+        isAtHome && Date.now() <= homeExpireAt && d.paused_until === initialPause
+        ? { ...d, status: "ready", reason: "เปิดไฟห้องนั่งเล่นเมื่อเชื่อมต่อ Wi-Fi บ้าน" } : d);
+    }
+    for (const prediction of triggerPlan().filter(d => d.status === "ready")) {
       const entity_id = prediction.entity_id;
       try {
         const response = await axios.get(HA_URL + "/api/states/" + entity_id, {
@@ -636,7 +660,7 @@ async function runAutoTrigger(source = "auto-schedule") {
         });
         if (response.data.state !== "off") continue;
         // Re-check after I/O: leaving home or a manual off cancels the pending action.
-        if (!automationPlan().some(d => d.entity_id === entity_id && d.status === "ready")) continue;
+        if (!triggerPlan().some(d => d.entity_id === entity_id && d.status === "ready")) continue;
         await axios.post(HA_URL + "/api/services/" + entity_id.split(".")[0] + "/turn_on", { entity_id }, {
           headers: { Authorization: "Bearer " + TOKEN }, timeout: 10000,
         });
